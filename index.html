@@ -86,6 +86,8 @@ header p{margin:2px 0 0;color:var(--muted);font-size:13px}
 .ngrid{display:grid;grid-template-columns:150px 1fr;gap:10px}
 @media (max-width:480px){.ngrid{grid-template-columns:1fr}}
 .ngrid label{display:block;font-size:12px;font-weight:700;color:var(--muted);margin-bottom:5px}
+.ngrid select{width:100%;font:inherit;font-size:14px;font-weight:700;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:9px;padding:9px 11px}
+.ngrid .full{grid-column:1/-1}
 .ngrid input{width:100%;font:inherit;font-size:14px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:9px;padding:9px 11px}
 .ngrid input:focus,.file select:focus{outline:2px solid var(--blue);outline-offset:0;border-color:transparent}
 #code{text-transform:uppercase;font-weight:700;letter-spacing:.02em}
@@ -193,6 +195,7 @@ header p{margin:2px 0 0;color:var(--muted);font-size:13px}
     <div class="ngrid">
       <div><label for="code">Subject code (all files)</label><input id="code" maxlength="12" placeholder="GXEST104" autocomplete="off" spellcheck="false"></div>
       <div><label for="subj">Subject name (all files)</label><input id="subj" maxlength="90" placeholder="Fills in from the code" autocomplete="off"></div>
+      <div class="full"><label for="allType">Type (all files)</label><select id="allType"></select></div>
     </div>
     <div class="pattern">Example: <code id="pattern">GXEST104_Subject-Name_Module-1_ktunotes.in.pdf</code></div>
     <div class="pattern">Question papers and syllabus have no Set number: <code id="pattern2">GXEST104_Subject-Name_Question-Paper-Dec-2024_ktunotes.in.pdf</code></div>
@@ -568,6 +571,7 @@ async function ktnLock(PDFLib, bytes, opts) {
     if (/important|imp[\s_.-]*q|imp[\s_.-]*topic/i.test(n)) return 'IMP';
     if (/question|(?:^|[^a-z])qp(?:[^a-z]|$)|paper|pyq/i.test(n)) return 'QP';
     if (/full|complete|all[\s_.-]*mod/i.test(n)) return 'FULL';
+    if (examOf(n)) return 'QP';
     return '';
   };
   // Exam session for a question paper, read from its file name, e.g. "Dec-2023" or "2023",
@@ -584,6 +588,19 @@ async function ktnLock(PDFLib, bytes, opts) {
     const s = (it.subj || '').trim() ? it.subj : ((it.code || '').trim() ? (SUBJECTS[it.code.trim().toUpperCase()] || '') : subjIn.value);
     return { code: part(String(c).toUpperCase(), 12), subj: part(s) };
   }
+  const allType = $('allType');
+  allType.appendChild(new Option('Pick for each file (guessed from file name)', '*'));
+  MODS.forEach(([g, opts]) => {
+    const og = document.createElement('optgroup'); og.label = g;
+    opts.forEach(([v, t]) => og.appendChild(new Option(t, v)));
+    allType.appendChild(og);
+  });
+  // Choosing a type here sets it on every file, including files added later.
+  allType.addEventListener('change', () => {
+    if (allType.value === '*') return;
+    items.forEach(it => { it.mod = allType.value; it.li.querySelector('select').value = it.mod; });
+    renderNames();
+  });
   function nameFor(it) {
     const { code, subj } = subjOf(it);
     let mod = it.mod ? (modLabel[it.mod] || 'Module-' + it.mod.slice(1)) : '';
@@ -642,7 +659,7 @@ async function ktnLock(PDFLib, bytes, opts) {
         opts.forEach(([v, t]) => og.appendChild(new Option(t, v)));
         sel.appendChild(og);
       });
-      const it = { file, li, out: null, state: 'ready', mod: guessMod(file.name), code: '', subj: '', subjTouched: false };
+      const it = { file, li, out: null, state: 'ready', mod: allType.value !== '*' ? allType.value : guessMod(file.name), code: '', subj: '', subjTouched: false };
       const fc = li.querySelector('.fc'), fs = li.querySelector('.fs'), fsub = li.querySelector('.fsub');
       li.querySelector('.chg').onclick = () => { fsub.hidden = !fsub.hidden; if (!fsub.hidden) fc.focus(); };
       const found = file.name.toUpperCase().match(/[A-Z]{3,6}\d{3}/g) || [];
