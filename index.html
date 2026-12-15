@@ -99,6 +99,8 @@ header p{margin:2px 0 0;color:var(--muted);font-size:13px}
 .file .nm{flex:1;min-width:0}
 .file .nm b{display:block;font-size:14px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .file .nm span{font-size:12.5px;color:var(--muted)}
+.file .fsub[hidden]{display:none}
+.file .chg{background:none;border:0;padding:0;margin-top:4px;font:inherit;font-size:12px;font-weight:700;color:var(--muted);text-decoration:underline;cursor:pointer}
 .file .fsub{display:grid;grid-template-columns:110px 1fr;gap:6px;margin-top:7px}
 .file .fsub input{min-width:0;font:inherit;font-size:12.5px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:6px 8px}
 .file .fsub input:focus{outline:2px solid var(--blue);outline-offset:0;border-color:transparent}
@@ -187,10 +189,10 @@ header p{margin:2px 0 0;color:var(--muted);font-size:13px}
 
   <section class="namecard">
     <h3>File name</h3>
-    <p>Saved files are named the same way as downloads on ktunotes.in. Each file also has its own code and name boxes, filled in from its file name; files left blank use the boxes below.</p>
+    <p>Saved files are named the same way as downloads on ktunotes.in. The subject below is used for every file. To give one file a different subject, tap “Change subject” on that file.</p>
     <div class="ngrid">
-      <div><label for="code">Subject code</label><input id="code" maxlength="12" placeholder="GXEST104" autocomplete="off" spellcheck="false"></div>
-      <div><label for="subj">Subject name</label><input id="subj" maxlength="90" placeholder="Fills in from the code" autocomplete="off"></div>
+      <div><label for="code">Subject code (all files)</label><input id="code" maxlength="12" placeholder="GXEST104" autocomplete="off" spellcheck="false"></div>
+      <div><label for="subj">Subject name (all files)</label><input id="subj" maxlength="90" placeholder="Fills in from the code" autocomplete="off"></div>
     </div>
     <div class="pattern">Example: <code id="pattern">GXEST104_Subject-Name_Module-1_ktunotes.in.pdf</code></div>
     <div class="pattern">Question papers and syllabus have no Set number: <code id="pattern2">GXEST104_Subject-Name_Question-Paper-Dec-2024_ktunotes.in.pdf</code></div>
@@ -605,12 +607,22 @@ async function ktnLock(PDFLib, bytes, opts) {
     $('pattern').textContent = `${code}_${subj}_Module-1_ktunotes.in.pdf`;
     $('pattern2').textContent = `${code}_${subj}_Question-Paper-Dec-2024_ktunotes.in.pdf`;
   }
+  let fillingCommon = false;
+  // Typing a subject in the shared boxes sets it for every file.
+  const applyToAll = () => {
+    if (fillingCommon) return;
+    items.forEach(it => {
+      it.code = ''; it.subj = ''; it.subjTouched = false;
+      it.li.querySelector('.fc').value = ''; it.li.querySelector('.fs').value = '';
+    });
+  };
   codeIn.addEventListener('input', () => {
+    applyToAll();
     const c = codeIn.value.trim().toUpperCase();
     if (!subjTouched && SUBJECTS[c]) subjIn.value = SUBJECTS[c];
     renderNames();
   });
-  subjIn.addEventListener('input', () => { subjTouched = subjIn.value.trim() !== ''; renderNames(); });
+  subjIn.addEventListener('input', () => { applyToAll(); subjTouched = subjIn.value.trim() !== ''; renderNames(); });
 
   const kb = n => n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
   const outName = n => n.replace(/\.pdf$/i, '') + '.pdf';
@@ -620,7 +632,7 @@ async function ktnLock(PDFLib, bytes, opts) {
     [...fl].forEach(file => {
       if (!/\.pdf$/i.test(file.name) && file.type !== 'application/pdf') { msg.textContent = file.name + ' is not a PDF, so it was skipped.'; return; }
       const li = document.createElement('li'); li.className = 'file';
-      li.innerHTML = '<div class="nm"><b></b><span></span><em class="out"></em><div class="fsub"><input class="fc" maxlength="12" aria-label="Subject code for this file" autocomplete="off" spellcheck="false"><input class="fs" maxlength="90" aria-label="Subject name for this file" autocomplete="off"></div></div><select aria-label="Type"></select><button class="x" aria-label="Remove">×</button>';
+      li.innerHTML = '<div class="nm"><b></b><span></span><em class="out"></em><button type="button" class="chg">Change subject</button><div class="fsub" hidden><input class="fc" maxlength="12" aria-label="Subject code for this file" autocomplete="off" spellcheck="false"><input class="fs" maxlength="90" aria-label="Subject name for this file" autocomplete="off"></div></div><select aria-label="Type"></select><button class="x" aria-label="Remove">×</button>';
       li.querySelector('b').textContent = file.name;
       li.querySelector('span').textContent = kb(file.size) + ' · ready';
       li.querySelector('.out').style.fontStyle = 'normal';
@@ -631,10 +643,11 @@ async function ktnLock(PDFLib, bytes, opts) {
         sel.appendChild(og);
       });
       const it = { file, li, out: null, state: 'ready', mod: guessMod(file.name), code: '', subj: '', subjTouched: false };
-      const fc = li.querySelector('.fc'), fs = li.querySelector('.fs');
+      const fc = li.querySelector('.fc'), fs = li.querySelector('.fs'), fsub = li.querySelector('.fsub');
+      li.querySelector('.chg').onclick = () => { fsub.hidden = !fsub.hidden; if (!fsub.hidden) fc.focus(); };
       const found = file.name.toUpperCase().match(/[A-Z]{3,6}\d{3}/g) || [];
       const known = found.find(x => SUBJECTS[x]);
-      if (known) { it.code = known; it.subj = SUBJECTS[known]; fc.value = it.code; fs.value = it.subj; }
+      if (known && codeIn.value.trim() && codeIn.value.trim().toUpperCase() !== known) { it.code = known; it.subj = SUBJECTS[known]; fc.value = it.code; fs.value = it.subj; }
       fc.addEventListener('input', () => {
         it.code = fc.value.trim().toUpperCase();
         if (!it.subjTouched) { it.subj = SUBJECTS[it.code] || ''; fs.value = it.subj; }
@@ -645,7 +658,7 @@ async function ktnLock(PDFLib, bytes, opts) {
       sel.onchange = () => { it.mod = sel.value; renderNames(); };
       li.querySelector('.x').onclick = () => { items.splice(items.indexOf(it), 1); li.remove(); refresh(); renderNames(); };
       if (!codeIn.value) {
-        if (known) { codeIn.value = known; codeIn.dispatchEvent(new Event('input')); }
+        if (known) { codeIn.value = known; fillingCommon = true; codeIn.dispatchEvent(new Event('input')); fillingCommon = false; }
       }
       items.push(it); list.appendChild(li);
     });
