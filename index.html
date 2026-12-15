@@ -99,6 +99,9 @@ header p{margin:2px 0 0;color:var(--muted);font-size:13px}
 .file .nm{flex:1;min-width:0}
 .file .nm b{display:block;font-size:14px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .file .nm span{font-size:12.5px;color:var(--muted)}
+.file .fsub{display:grid;grid-template-columns:110px 1fr;gap:6px;margin-top:7px}
+.file .fsub input{min-width:0;font:inherit;font-size:12.5px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:6px 8px}
+.file .fsub input:focus{outline:2px solid var(--blue);outline-offset:0;border-color:transparent}
 .file.done .nm span{color:var(--ok)} .file.fail .nm span{color:var(--err)}
 .file button{flex-shrink:0}
 .x{background:none;border:0;color:var(--muted);font-size:20px;line-height:1;cursor:pointer;padding:4px 6px;border-radius:6px}
@@ -184,7 +187,7 @@ header p{margin:2px 0 0;color:var(--muted);font-size:13px}
 
   <section class="namecard">
     <h3>File name</h3>
-    <p>Saved files are named the same way as downloads on ktunotes.in.</p>
+    <p>Saved files are named the same way as downloads on ktunotes.in. Each file also has its own code and name boxes, filled in from its file name; files left blank use the boxes below.</p>
     <div class="ngrid">
       <div><label for="code">Subject code</label><input id="code" maxlength="12" placeholder="GXEST104" autocomplete="off" spellcheck="false"></div>
       <div><label for="subj">Subject name</label><input id="subj" maxlength="90" placeholder="Fills in from the code" autocomplete="off"></div>
@@ -573,20 +576,31 @@ async function ktnLock(PDFLib, bytes, opts) {
     const y = n.match(/(?:^|\D)((?:19|20)\d{2})(?!\d)/);
     return y ? y[1] : '';
   };
+  // Each file uses its own code/name when given, else the shared boxes above.
+  function subjOf(it) {
+    const c = (it.code || '').trim() ? it.code : codeIn.value;
+    const s = (it.subj || '').trim() ? it.subj : ((it.code || '').trim() ? (SUBJECTS[it.code.trim().toUpperCase()] || '') : subjIn.value);
+    return { code: part(String(c).toUpperCase(), 12), subj: part(s) };
+  }
   function nameFor(it) {
-    const code = part(codeIn.value.toUpperCase(), 12), subj = part(subjIn.value);
+    const { code, subj } = subjOf(it);
     let mod = it.mod ? (modLabel[it.mod] || 'Module-' + it.mod.slice(1)) : '';
     let set = '';
     if (it.mod === 'QP') { const ex = examOf(it.file.name); if (ex) mod += '-' + ex; }
     if (!NO_SET.has(it.mod)) {
-      const same = items.filter(i => i.mod === it.mod);
+      const key = subjOf(it).code + '|' + subjOf(it).subj;
+      const same = items.filter(i => i.mod === it.mod && subjOf(i).code + '|' + subjOf(i).subj === key);
       set = same.length > 1 ? 'Set-' + (same.indexOf(it) + 1) : '';
     }
     const bits = (code || subj) ? [code, subj, mod, set] : [part(it.file.name.replace(/\.pdf$/i, '')), mod, set];
     return bits.filter(Boolean).concat('ktunotes.in').join('_') + '.pdf';
   }
   function renderNames() {
-    items.forEach(it => { it.li.querySelector('.out').textContent = 'Saves as ' + nameFor(it); });
+    items.forEach(it => {
+      it.li.querySelector('.out').textContent = 'Saves as ' + nameFor(it);
+      it.li.querySelector('.fc').placeholder = codeIn.value.trim().toUpperCase() || 'Subject code';
+      it.li.querySelector('.fs').placeholder = (it.code || '').trim() ? 'Subject name' : (subjIn.value.trim() || 'Subject name');
+    });
     const code = part(codeIn.value.toUpperCase(), 12) || 'GXEST104', subj = part(subjIn.value) || 'Subject-Name';
     $('pattern').textContent = `${code}_${subj}_Module-1_ktunotes.in.pdf`;
     $('pattern2').textContent = `${code}_${subj}_Question-Paper-Dec-2024_ktunotes.in.pdf`;
@@ -606,7 +620,7 @@ async function ktnLock(PDFLib, bytes, opts) {
     [...fl].forEach(file => {
       if (!/\.pdf$/i.test(file.name) && file.type !== 'application/pdf') { msg.textContent = file.name + ' is not a PDF, so it was skipped.'; return; }
       const li = document.createElement('li'); li.className = 'file';
-      li.innerHTML = '<div class="nm"><b></b><span></span><em class="out"></em></div><select aria-label="Type"></select><button class="x" aria-label="Remove">×</button>';
+      li.innerHTML = '<div class="nm"><b></b><span></span><em class="out"></em><div class="fsub"><input class="fc" maxlength="12" aria-label="Subject code for this file" autocomplete="off" spellcheck="false"><input class="fs" maxlength="90" aria-label="Subject name for this file" autocomplete="off"></div></div><select aria-label="Type"></select><button class="x" aria-label="Remove">×</button>';
       li.querySelector('b').textContent = file.name;
       li.querySelector('span').textContent = kb(file.size) + ' · ready';
       li.querySelector('.out').style.fontStyle = 'normal';
@@ -616,13 +630,22 @@ async function ktnLock(PDFLib, bytes, opts) {
         opts.forEach(([v, t]) => og.appendChild(new Option(t, v)));
         sel.appendChild(og);
       });
-      const it = { file, li, out: null, state: 'ready', mod: guessMod(file.name) };
+      const it = { file, li, out: null, state: 'ready', mod: guessMod(file.name), code: '', subj: '', subjTouched: false };
+      const fc = li.querySelector('.fc'), fs = li.querySelector('.fs');
+      const found = file.name.toUpperCase().match(/[A-Z]{3,6}\d{3}/g) || [];
+      const known = found.find(x => SUBJECTS[x]);
+      if (known) { it.code = known; it.subj = SUBJECTS[known]; fc.value = it.code; fs.value = it.subj; }
+      fc.addEventListener('input', () => {
+        it.code = fc.value.trim().toUpperCase();
+        if (!it.subjTouched) { it.subj = SUBJECTS[it.code] || ''; fs.value = it.subj; }
+        renderNames();
+      });
+      fs.addEventListener('input', () => { it.subj = fs.value; it.subjTouched = fs.value.trim() !== ''; renderNames(); });
       sel.value = it.mod;
       sel.onchange = () => { it.mod = sel.value; renderNames(); };
       li.querySelector('.x').onclick = () => { items.splice(items.indexOf(it), 1); li.remove(); refresh(); renderNames(); };
       if (!codeIn.value) {
-        const c = file.name.toUpperCase().match(/[A-Z]{3,6}\d{3}/);
-        if (c && SUBJECTS[c[0]]) { codeIn.value = c[0]; codeIn.dispatchEvent(new Event('input')); }
+        if (known) { codeIn.value = known; codeIn.dispatchEvent(new Event('input')); }
       }
       items.push(it); list.appendChild(li);
     });
@@ -701,7 +724,8 @@ async function ktnLock(PDFLib, bytes, opts) {
     });
     const blob = await zip.generateAsync({ type: 'blob' });
     zipBtn.disabled = false;
-    const zc = part(codeIn.value.toUpperCase(), 12);
+    const codes = [...new Set(items.filter(i => i.out).map(i => subjOf(i).code))];
+    const zc = codes.length === 1 ? codes[0] : '';
     save((zc ? zc + '_' : '') + 'ktunotes.in.zip', blob);
   };
 
